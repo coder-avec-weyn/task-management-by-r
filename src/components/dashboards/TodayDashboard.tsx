@@ -1,40 +1,220 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Calendar, Clock, DollarSign, CheckCircle2 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { useToast } from "@/components/ui/use-toast";
+
+interface Task {
+  id: string;
+  name: string;
+  priority: string;
+  status: string;
+  due_date: string | null;
+  project: {
+    id: string;
+    name: string;
+  };
+}
+
+interface TimeLog {
+  id: string;
+  hours_spent: number;
+  date: string;
+  description: string | null;
+  task: {
+    name: string;
+    project: {
+      name: string;
+    };
+  };
+}
+
+interface Project {
+  id: string;
+  name: string;
+  status: string;
+  deadline: string | null;
+}
 
 export default function TodayDashboard() {
-  // Mock data - will be replaced with real Supabase queries
-  const todayStats = {
-    hoursLogged: 4.5,
-    tasksCompleted: 3,
-    tasksDue: 5,
-    unbilledHours: 12.5,
+  const { toast } = useToast();
+  const [todayTasks, setTodayTasks] = useState<Task[]>([]);
+  const [recentTimeLogs, setRecentTimeLogs] = useState<TimeLog[]>([]);
+  const [upcomingDeadlines, setUpcomingDeadlines] = useState<Project[]>([]);
+  const [stats, setStats] = useState({
+    hoursLogged: 0,
+    tasksCompleted: 0,
+    tasksDue: 0,
+    unbilledHours: 0,
+  });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchTodayData();
+  }, []);
+
+  const fetchTodayData = async () => {
+    try {
+      const today = new Date().toISOString().split("T")[0];
+
+      // Fetch tasks due today
+      const { data: tasksData, error: tasksError } = await supabase
+        .from("tasks")
+        .select(
+          `
+          id,
+          name,
+          priority,
+          status,
+          due_date,
+          projects (
+            id,
+            name
+          )
+        `,
+        )
+        .eq("due_date", today)
+        .order("priority");
+
+      if (tasksError) throw tasksError;
+
+      const formattedTasks =
+        tasksData?.map((t: any) => ({
+          id: t.id,
+          name: t.name,
+          priority: t.priority,
+          status: t.status,
+          due_date: t.due_date,
+          project: {
+            id: t.projects.id,
+            name: t.projects.name,
+          },
+        })) || [];
+
+      setTodayTasks(formattedTasks);
+
+      // Fetch recent time logs
+      const { data: timeLogsData, error: timeLogsError } = await supabase
+        .from("time_logs")
+        .select(
+          `
+          id,
+          hours_spent,
+          date,
+          description,
+          tasks (
+            name,
+            projects (
+              name
+            )
+          )
+        `,
+        )
+        .order("date", { ascending: false })
+        .limit(5);
+
+      if (timeLogsError) throw timeLogsError;
+
+      const formattedTimeLogs =
+        timeLogsData?.map((log: any) => ({
+          id: log.id,
+          hours_spent: log.hours_spent,
+          date: log.date,
+          description: log.description,
+          task: {
+            name: log.tasks.name,
+            project: {
+              name: log.tasks.projects.name,
+            },
+          },
+        })) || [];
+
+      setRecentTimeLogs(formattedTimeLogs);
+
+      // Fetch upcoming deadlines
+      const { data: projectsData, error: projectsError } = await supabase
+        .from("projects")
+        .select("id, name, status, deadline")
+        .not("deadline", "is", null)
+        .gte("deadline", today)
+        .order("deadline")
+        .limit(5);
+
+      if (projectsError) throw projectsError;
+
+      setUpcomingDeadlines(projectsData || []);
+
+      // Calculate stats
+      const { data: todayLogs } = await supabase
+        .from("time_logs")
+        .select("hours_spent")
+        .eq("date", today);
+
+      const hoursToday =
+        todayLogs?.reduce((sum, log) => sum + log.hours_spent, 0) || 0;
+
+      const { data: completedTasks } = await supabase
+        .from("tasks")
+        .select("id")
+        .eq("status", "Done")
+        .eq("due_date", today);
+
+      const { data: unbilledLogs } = await supabase
+        .from("time_logs")
+        .select("hours_spent")
+        .eq("billed", false);
+
+      const unbilledHours =
+        unbilledLogs?.reduce((sum, log) => sum + log.hours_spent, 0) || 0;
+
+      setStats({
+        hoursLogged: hoursToday,
+        tasksCompleted: completedTasks?.length || 0,
+        tasksDue: formattedTasks.length,
+        unbilledHours: unbilledHours,
+      });
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to load today's data",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const todayTasks = [
-    { id: 1, name: "Fix homepage responsive issues", project: "Acme Corp Website", priority: "High", dueToday: true },
-    { id: 2, name: "Review design mockups", project: "StartupXYZ App", priority: "Medium", dueToday: true },
-    { id: 3, name: "Database optimization", project: "E-commerce Platform", priority: "Urgent", dueToday: true },
-  ];
+  const getRelativeDeadline = (deadline: string) => {
+    const today = new Date();
+    const deadlineDate = new Date(deadline);
+    const diffTime = deadlineDate.getTime() - today.getTime();
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-  const recentTimeLogs = [
-    { id: 1, task: "API Integration", hours: 2.5, project: "Acme Corp Website" },
-    { id: 2, task: "Bug fixes", hours: 1.5, project: "StartupXYZ App" },
-    { id: 3, task: "Client meeting", hours: 0.5, project: "E-commerce Platform" },
-  ];
-
-  const upcomingDeadlines = [
-    { id: 1, project: "Acme Corp Website", deadline: "Tomorrow", status: "Active" },
-    { id: 2, project: "StartupXYZ App", deadline: "In 3 days", status: "Active" },
-  ];
+    if (diffDays === 0) return "Today";
+    if (diffDays === 1) return "Tomorrow";
+    return `In ${diffDays} days`;
+  };
 
   const getPriorityColor = (priority: string) => {
     switch (priority) {
-      case "Urgent": return "bg-red-500";
-      case "High": return "bg-orange-500";
-      case "Medium": return "bg-yellow-500";
-      case "Low": return "bg-green-500";
-      default: return "bg-gray-500";
+      case "Urgent":
+        return "bg-red-500";
+      case "High":
+        return "bg-orange-500";
+      case "Medium":
+        return "bg-yellow-500";
+      case "Low":
+        return "bg-green-500";
+      default:
+        return "bg-gray-500";
     }
   };
 
@@ -44,7 +224,9 @@ export default function TodayDashboard() {
         {/* Header */}
         <div>
           <h1 className="text-3xl font-bold">Good Morning! 👋</h1>
-          <p className="text-muted-foreground mt-1">Here's what's happening today</p>
+          <p className="text-muted-foreground mt-1">
+            Here's what's happening today
+          </p>
         </div>
 
         {/* Stats Grid */}
@@ -52,48 +234,56 @@ export default function TodayDashboard() {
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium">Hours Logged Today</CardTitle>
+                <CardTitle className="text-sm font-medium">
+                  Hours Logged Today
+                </CardTitle>
                 <Clock className="h-4 w-4 text-muted-foreground" />
               </div>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{todayStats.hoursLogged}h</div>
+              <div className="text-2xl font-bold">{stats.hoursLogged}h</div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium">Tasks Completed</CardTitle>
+                <CardTitle className="text-sm font-medium">
+                  Tasks Completed
+                </CardTitle>
                 <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
               </div>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{todayStats.tasksCompleted}</div>
+              <div className="text-2xl font-bold">{stats.tasksCompleted}</div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium">Tasks Due Today</CardTitle>
+                <CardTitle className="text-sm font-medium">
+                  Tasks Due Today
+                </CardTitle>
                 <Calendar className="h-4 w-4 text-muted-foreground" />
               </div>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{todayStats.tasksDue}</div>
+              <div className="text-2xl font-bold">{stats.tasksDue}</div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-medium">Unbilled Hours</CardTitle>
+                <CardTitle className="text-sm font-medium">
+                  Unbilled Hours
+                </CardTitle>
                 <DollarSign className="h-4 w-4 text-muted-foreground" />
               </div>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{todayStats.unbilledHours}h</div>
+              <div className="text-2xl font-bold">{stats.unbilledHours}h</div>
             </CardContent>
           </Card>
         </div>
@@ -104,20 +294,40 @@ export default function TodayDashboard() {
           <Card>
             <CardHeader>
               <CardTitle>Today's Tasks</CardTitle>
-              <CardDescription>Tasks due today that need your attention</CardDescription>
+              <CardDescription>
+                Tasks due today that need your attention
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
-                {todayTasks.map((task) => (
-                  <div key={task.id} className="flex items-start gap-3 p-3 rounded-lg border bg-card hover:bg-accent/50 transition-colors">
-                    <div className={`w-1 h-full rounded-full ${getPriorityColor(task.priority)}`} />
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm">{task.name}</p>
-                      <p className="text-xs text-muted-foreground mt-1">{task.project}</p>
-                    </div>
-                    <Badge variant="outline" className="text-xs">{task.priority}</Badge>
-                  </div>
-                ))}
+                {loading ? (
+                  <p className="text-center py-8 text-sm text-muted-foreground">
+                    Loading...
+                  </p>
+                ) : todayTasks.length > 0 ? (
+                  todayTasks.map((task) => (
+                    <Link key={task.id} to={`/task/${task.id}`}>
+                      <div className="flex items-start gap-3 p-3 rounded-lg border bg-card hover:bg-accent/50 transition-colors cursor-pointer">
+                        <div
+                          className={`w-1 h-full rounded-full ${getPriorityColor(task.priority)}`}
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm">{task.name}</p>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {task.project.name}
+                          </p>
+                        </div>
+                        <Badge variant="outline" className="text-xs">
+                          {task.priority}
+                        </Badge>
+                      </div>
+                    </Link>
+                  ))
+                ) : (
+                  <p className="text-center py-8 text-sm text-muted-foreground">
+                    No tasks due today
+                  </p>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -126,21 +336,40 @@ export default function TodayDashboard() {
           <Card>
             <CardHeader>
               <CardTitle>Recent Time Logs</CardTitle>
-              <CardDescription>Your latest logged work sessions</CardDescription>
+              <CardDescription>
+                Your latest logged work sessions
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
-                {recentTimeLogs.map((log) => (
-                  <div key={log.id} className="flex items-center justify-between p-3 rounded-lg border bg-card">
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm">{log.task}</p>
-                      <p className="text-xs text-muted-foreground mt-1">{log.project}</p>
+                {loading ? (
+                  <p className="text-center py-8 text-sm text-muted-foreground">
+                    Loading...
+                  </p>
+                ) : recentTimeLogs.length > 0 ? (
+                  recentTimeLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex items-center justify-between p-3 rounded-lg border bg-card"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-sm">{log.task.name}</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {log.task.project.name}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-semibold text-sm">
+                          {log.hours_spent}h
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p className="font-semibold text-sm">{log.hours}h</p>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                ) : (
+                  <p className="text-center py-8 text-sm text-muted-foreground">
+                    No time logs yet
+                  </p>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -150,19 +379,37 @@ export default function TodayDashboard() {
         <Card>
           <CardHeader>
             <CardTitle>Upcoming Deadlines</CardTitle>
-            <CardDescription>Projects with approaching deadlines</CardDescription>
+            <CardDescription>
+              Projects with approaching deadlines
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {upcomingDeadlines.map((item) => (
-                <div key={item.id} className="p-4 rounded-lg border bg-card">
-                  <div className="flex items-center justify-between mb-2">
-                    <Badge variant="secondary">{item.status}</Badge>
-                    <span className="text-xs text-muted-foreground">{item.deadline}</span>
-                  </div>
-                  <p className="font-medium">{item.project}</p>
-                </div>
-              ))}
+              {loading ? (
+                <p className="text-center py-8 text-sm text-muted-foreground col-span-full">
+                  Loading...
+                </p>
+              ) : upcomingDeadlines.length > 0 ? (
+                upcomingDeadlines.map((item) => (
+                  <Link key={item.id} to={`/project/${item.id}`}>
+                    <div className="p-4 rounded-lg border bg-card hover:bg-accent/50 transition-colors cursor-pointer">
+                      <div className="flex items-center justify-between mb-2">
+                        <Badge variant="secondary">{item.status}</Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {item.deadline
+                            ? getRelativeDeadline(item.deadline)
+                            : "N/A"}
+                        </span>
+                      </div>
+                      <p className="font-medium">{item.name}</p>
+                    </div>
+                  </Link>
+                ))
+              ) : (
+                <p className="text-center py-8 text-sm text-muted-foreground col-span-full">
+                  No upcoming deadlines
+                </p>
+              )}
             </div>
           </CardContent>
         </Card>

@@ -1,29 +1,117 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { DollarSign, Clock } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { useToast } from "@/components/ui/use-toast";
+
+interface Project {
+  id: string;
+  name: string;
+  status: string;
+  budget: number | null;
+  client: {
+    name: string;
+  };
+  totalHours: number;
+}
 
 export default function ProjectDashboard() {
-  // Mock data - will be replaced with real Supabase queries
-  const projectsByStatus = {
-    Prospect: [
-      { id: 1, name: "New E-commerce Site", client: "Fashion Boutique", budget: 15000, hours: 0 },
-      { id: 2, name: "Mobile App MVP", client: "Tech Startup", budget: 25000, hours: 0 },
-    ],
-    Active: [
-      { id: 3, name: "Website Redesign", client: "Acme Corp", budget: 12000, hours: 45.5 },
-      { id: 4, name: "Dashboard Development", client: "StartupXYZ", budget: 18000, hours: 32.0 },
-      { id: 5, name: "API Integration", client: "FinTech Co", budget: 8000, hours: 15.5 },
-    ],
-    "On Hold": [
-      { id: 6, name: "Blog Platform", client: "Content Agency", budget: 6000, hours: 12.0 },
-    ],
-    Completed: [
-      { id: 7, name: "Landing Page", client: "Marketing Firm", budget: 3000, hours: 18.0 },
-      { id: 8, name: "CRM System", client: "Sales Corp", budget: 22000, hours: 120.0 },
-    ],
-    Archived: [
-      { id: 9, name: "Old Portfolio Site", client: "Designer Co", budget: 2000, hours: 10.0 },
-    ],
+  const { toast } = useToast();
+  const [projectsByStatus, setProjectsByStatus] = useState<
+    Record<string, Project[]>
+  >({
+    Prospect: [],
+    Active: [],
+    "On Hold": [],
+    Completed: [],
+    Archived: [],
+  });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchProjects();
+  }, []);
+
+  const fetchProjects = async () => {
+    try {
+      const { data: projectsData, error: projectsError } = await supabase
+        .from("projects")
+        .select(
+          `
+          id,
+          name,
+          status,
+          budget,
+          clients (
+            name
+          )
+        `,
+        )
+        .order("created_at", { ascending: false });
+
+      if (projectsError) throw projectsError;
+
+      // Fetch time logs for each project
+      const projectsWithHours = await Promise.all(
+        (projectsData || []).map(async (project: any) => {
+          const { data: tasks } = await supabase
+            .from("tasks")
+            .select("id")
+            .eq("project_id", project.id);
+
+          const taskIds = tasks?.map((t) => t.id) || [];
+
+          let totalHours = 0;
+          if (taskIds.length > 0) {
+            const { data: timeLogs } = await supabase
+              .from("time_logs")
+              .select("hours_spent")
+              .in("task_id", taskIds);
+
+            totalHours =
+              timeLogs?.reduce((sum, log) => sum + log.hours_spent, 0) || 0;
+          }
+
+          return {
+            id: project.id,
+            name: project.name,
+            status: project.status,
+            budget: project.budget,
+            client: {
+              name: project.clients?.name || "Unknown Client",
+            },
+            totalHours,
+          };
+        }),
+      );
+
+      // Group projects by status
+      const grouped: Record<string, Project[]> = {
+        Prospect: [],
+        Active: [],
+        "On Hold": [],
+        Completed: [],
+        Archived: [],
+      };
+
+      projectsWithHours.forEach((project) => {
+        if (grouped[project.status]) {
+          grouped[project.status].push(project);
+        }
+      });
+
+      setProjectsByStatus(grouped);
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to load projects",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const statusColors: Record<string, string> = {
@@ -40,7 +128,9 @@ export default function ProjectDashboard() {
         {/* Header */}
         <div>
           <h1 className="text-3xl font-bold">Projects</h1>
-          <p className="text-muted-foreground mt-1">Kanban view of all your projects</p>
+          <p className="text-muted-foreground mt-1">
+            Kanban view of all your projects
+          </p>
         </div>
 
         {/* Kanban Board */}
@@ -51,39 +141,59 @@ export default function ProjectDashboard() {
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base">{status}</CardTitle>
-                    <Badge variant="secondary" className="text-xs">{projects.length}</Badge>
+                    <Badge variant="secondary" className="text-xs">
+                      {projects.length}
+                    </Badge>
                   </div>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-3">
-                    {projects.map((project) => (
-                      <Card key={project.id} className={`border-2 ${statusColors[status]} hover:shadow-md transition-shadow cursor-pointer`}>
-                        <CardContent className="p-4">
-                          <h3 className="font-semibold text-sm mb-2">{project.name}</h3>
-                          <p className="text-xs text-muted-foreground mb-3">{project.client}</p>
-                          
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between text-xs">
-                              <div className="flex items-center gap-1 text-muted-foreground">
-                                <DollarSign className="h-3 w-3" />
-                                <span>Budget</span>
+                    {loading ? (
+                      <div className="text-center py-8 text-sm text-muted-foreground">
+                        Loading...
+                      </div>
+                    ) : projects.length > 0 ? (
+                      projects.map((project) => (
+                        <Link key={project.id} to={`/project/${project.id}`}>
+                          <Card
+                            className={`border-2 ${statusColors[status]} hover:shadow-md transition-shadow cursor-pointer`}
+                          >
+                            <CardContent className="p-4">
+                              <h3 className="font-semibold text-sm mb-2">
+                                {project.name}
+                              </h3>
+                              <p className="text-xs text-muted-foreground mb-3">
+                                {project.client.name}
+                              </p>
+
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between text-xs">
+                                  <div className="flex items-center gap-1 text-muted-foreground">
+                                    <DollarSign className="h-3 w-3" />
+                                    <span>Budget</span>
+                                  </div>
+                                  <span className="font-medium">
+                                    {project.budget
+                                      ? `${project.budget.toLocaleString()}`
+                                      : "N/A"}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between text-xs">
+                                  <div className="flex items-center gap-1 text-muted-foreground">
+                                    <Clock className="h-3 w-3" />
+                                    <span>Hours</span>
+                                  </div>
+                                  <span className="font-medium">
+                                    {project.totalHours}h
+                                  </span>
+                                </div>
                               </div>
-                              <span className="font-medium">${project.budget.toLocaleString()}</span>
-                            </div>
-                            
-                            <div className="flex items-center justify-between text-xs">
-                              <div className="flex items-center gap-1 text-muted-foreground">
-                                <Clock className="h-3 w-3" />
-                                <span>Hours</span>
-                              </div>
-                              <span className="font-medium">{project.hours}h</span>
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    ))}
-                    
-                    {projects.length === 0 && (
+                            </CardContent>
+                          </Card>
+                        </Link>
+                      ))
+                    ) : (
                       <div className="text-center py-8 text-sm text-muted-foreground">
                         No projects
                       </div>

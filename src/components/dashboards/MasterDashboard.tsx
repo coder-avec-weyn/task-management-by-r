@@ -12,8 +12,17 @@ import {
   ListTodo,
   Timer
 } from "lucide-react";
+import { useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import NewProjectForm from "@/components/forms/NewProjectForm";
+import NewTaskForm from "@/components/forms/NewTaskForm";
+import LogTimeForm from "@/components/forms/LogTimeForm";
 
 export default function MasterDashboard() {
+  const [showProjectDialog, setShowProjectDialog] = useState(false);
+  const [showTaskDialog, setShowTaskDialog] = useState(false);
+  const [showTimeLogDialog, setShowTimeLogDialog] = useState(false);
+
   // Mock data - will be replaced with real Supabase queries
   const todayTasks = [
     { id: 1, name: "Fix homepage responsive issues", project: "Acme Corp Website", priority: "High", status: "In Progress" },
@@ -78,15 +87,15 @@ export default function MasterDashboard() {
           
           {/* Quick Actions Menu */}
           <div className="flex flex-wrap gap-2">
-            <Button className="gap-2">
+            <Button className="gap-2" onClick={() => setShowTimeLogDialog(true)}>
               <Timer className="h-4 w-4" />
               Log Time
             </Button>
-            <Button variant="outline" className="gap-2">
+            <Button variant="outline" className="gap-2" onClick={() => setShowTaskDialog(true)}>
               <ListTodo className="h-4 w-4" />
               New Task
             </Button>
-            <Button variant="outline" className="gap-2">
+            <Button variant="outline" className="gap-2" onClick={() => setShowProjectDialog(true)}>
               <FolderPlus className="h-4 w-4" />
               New Project
             </Button>
@@ -298,6 +307,52 @@ export default function MasterDashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Dialogs */}
+      <Dialog open={showProjectDialog} onOpenChange={setShowProjectDialog}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Create New Project</DialogTitle>
+            <DialogDescription>
+              Add a new project to your workspace
+            </DialogDescription>
+          </DialogHeader>
+          <NewProjectForm
+            onSuccess={() => setShowProjectDialog(false)}
+            onCancel={() => setShowProjectDialog(false)}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showTaskDialog} onOpenChange={setShowTaskDialog}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Create New Task</DialogTitle>
+            <DialogDescription>
+              Add a new task to a project
+            </DialogDescription>
+          </DialogHeader>
+          <NewTaskForm
+            onSuccess={() => setShowTaskDialog(false)}
+            onCancel={() => setShowTaskDialog(false)}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showTimeLogDialog} onOpenChange={setShowTimeLogDialog}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Log Time</DialogTitle>
+            <DialogDescription>
+              Record time spent on a task
+            </DialogDescription>
+          </DialogHeader>
+          <LogTimeForm
+            onSuccess={() => setShowTimeLogDialog(false)}
+            onCancel={() => setShowTimeLogDialog(false)}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
