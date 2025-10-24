@@ -1,8 +1,5 @@
-function Home() {
-  return (
-    <div className="w-screen h-screen">
-    </div>
-  )
-}
+import MasterDashboard from "./dashboards/MasterDashboard";
 
-export default Home
+export default function Home() {
+  return <MasterDashboard />;
+}
